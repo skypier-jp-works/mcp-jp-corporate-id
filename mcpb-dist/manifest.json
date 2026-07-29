@@ -1,0 +1,71 @@
+{
+  "manifest_version": "0.3",
+  "name": "mcp-jp-corporate-id",
+  "display_name": "日本の法人番号・インボイス登録番号検証",
+  "version": "1.0.0",
+  "description": "日本の法人番号・インボイス登録番号の形式(検査用数字)を検証し、法人名の表記ゆれを正規化するMCPサーバー",
+  "long_description": "法人番号(13桁)・会社法人等番号(12桁)・適格請求書発行事業者の登録番号(インボイス登録番号)について、検査用数字(チェックデジット)の検証、構造の解析、相互算出を行います。また、株式会社/(株)/㈱等の表記ゆれ・前株後株・旧字体を正規化し、法人名の名寄せ・同一性判定を行います。\n\n重要: 本ツールは番号・名称の「形式」のみを検証するものであり、法人の実在確認やインボイス登録の有効性を保証するものではありません。実在確認は国税庁の公式サイトで行ってください。また、会社法人等番号と桁数が同じであるため、個人番号(マイナンバー)は絶対に入力しないでください。\n\n検査用数字の算式・法人番号の構成は、国税庁法人番号公表サイトの公式資料およびe-Gov法令検索の関係法令(番号法・同施行令・法人番号の指定等に関する省令・商業登記規則)を実際に確認した上で実装しています。一次資料で確認できなかった事項(会社法人等番号の組織区分コード表など)は、README(日英)に明示的に記載しています。実行時にインターネット通信は行いません。",
+  "author": {
+    "name": "skypier-jp-works"
+  },
+  "license": "MIT",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"]
+    }
+  },
+  "tools": [
+    {
+      "name": "validate_corporate_number",
+      "description": "法人番号(13桁)の検査用数字(チェックデジット)が正しいかを検証します。全角数字・ハイフン・空白を含む入力も正規化します。"
+    },
+    {
+      "name": "calculate_check_digit",
+      "description": "会社法人等番号(12桁)から検査用数字を計算し、法人番号(13桁)を算出します。個人番号(マイナンバー)は入力しないでください。"
+    },
+    {
+      "name": "validate_invoice_number",
+      "description": "適格請求書発行事業者の登録番号(\"T\"+13桁)を検証します。法人分は検査用数字まで検証し、個人事業者等の分は形式検証のみ行います。"
+    },
+    {
+      "name": "parse_corporate_number",
+      "description": "法人番号の構造(国の機関/地方公共団体/設立登記法人/設立登記のない法人・人格のない社団等の区分、登記所コード、一連番号等)を解析します。"
+    },
+    {
+      "name": "normalize_company_name",
+      "description": "法人名の表記(株式会社/(株)/㈱等の相互変換、前株・後株、旧字体・異体字)を正規化し、法人格を除いた本体名を分離します。"
+    },
+    {
+      "name": "generate_matching_key",
+      "description": "法人名から、名寄せ用の正規化キーを生成します。"
+    },
+    {
+      "name": "compare_company_names",
+      "description": "2つの法人名が同一法人を指す可能性を判定します。断定できない場合は必ず\"unknown\"を返します。"
+    }
+  ],
+  "keywords": [
+    "japan",
+    "corporate-number",
+    "houjin-bangou",
+    "invoice",
+    "check-digit",
+    "company-name",
+    "法人番号",
+    "インボイス",
+    "検査用数字",
+    "accounting",
+    "invoicing"
+  ],
+  "compatibility": {
+    "claude_desktop": ">=0.10.0",
+    "platforms": ["win32", "darwin", "linux"],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  },
+  "privacy_policies": []
+}
