@@ -1,0 +1,46 @@
+{
+  "name": "mcp-jp-corporate-id",
+  "version": "1.0.0",
+  "description": "MCP server for validating and normalizing Japanese corporate numbers (houjin bangou) and qualified invoice registration numbers: check-digit verification, structure parsing, and company-name normalization/matching, with no runtime network access. Format validation only; does not verify real-world existence or invoice registration status.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "mcp-server",
+    "japan",
+    "japanese",
+    "corporate-number",
+    "houjin-bangou",
+    "invoice",
+    "check-digit",
+    "company-name",
+    "accounting",
+    "invoicing"
+  ],
+  "type": "module",
+  "main": "build/index.js",
+  "bin": {
+    "mcp-jp-corporate-id": "build/index.js"
+  },
+  "files": [
+    "build"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "start": "node build/index.js",
+    "test": "node --import tsx --test tests/**/*.test.ts"
+  },
+  "license": "MIT",
+  "author": "skypier-jp-works",
+  "homepage": "https://github.com/skypier-jp-works/mcp-jp-corporate-id",
+  "bugs": "https://github.com/skypier-jp-works/mcp-jp-corporate-id/issues",
+  "mcpName": "io.github.skypier-jp-works/mcp-jp-corporate-id",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.13.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

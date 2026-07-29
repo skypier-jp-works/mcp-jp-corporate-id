@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+build/
+
+# MCP Bundle (packaged extension)
+# The manifest itself is tracked so anyone can rebuild the .mcpb;
+# generated/installed/copied pieces are ignored.
+*.mcpb
+mcpb-dist/node_modules/
+mcpb-dist/server/
+mcpb-dist/package-lock.json
+
+# Logs
+npm-debug.log*
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Environment
+.env
+.env.local
+
+# Local tool settings (not part of the project)
+.claude/
+
+# Locally downloaded CLI tools (not part of the project)
+tools/
