@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.skypier-jp-works/mcp-jp-corporate-id",
-  "description": "MCP server for validating and normalizing Japanese corporate numbers and qualified invoice registration numbers (format validation only).",
+  "description": "Validates and normalizes Japanese corporate numbers and invoice registration numbers (format only).",
   "repository": {
     "url": "https://github.com/skypier-jp-works/mcp-jp-corporate-id",
     "source": "github"
