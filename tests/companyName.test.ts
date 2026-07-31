@@ -92,20 +92,48 @@ describe('compareCompanyNames', () => {
     assert.equal(r.verdict, 'unknown');
   });
 
-  test('日本電気株式会社 と NEC -> unknown(文字列が重ならないことは別法人の証拠にならない)', () => {
-    // 実際には同一法人(NECは日本電気株式会社の略称)。文字列比較だけでは
-    // 別法人と断定してはならないため、verdictは"likely_different"ではなく"unknown"。
+  test('日本電気株式会社 と NEC -> unknown(文字種ガードにより比較前に判定不能)', () => {
+    // 実際には同一法人(NECは日本電気株式会社の略称)。文字種(日本語 vs ラテン文字のみ)が
+    // 大きく異なるため、スコアリングを行う前にunknownを返す。
     const r = compareCompanyNames('日本電気株式会社', 'NEC');
     assert.equal(r.verdict, 'unknown');
     assert.equal(r.confidence, 'none');
-    assert.match(r.reasons.join(''), /証拠にはなりません/);
+    assert.match(r.reasons.join(''), /文字種/);
+    assert.match(r.reasons.join(''), /略称/);
   });
 
-  test('文字列が全く重ならない2社(架空の名称) -> unknown、likely_differentは返さない', () => {
+  test('文字種が異なる任意の2社 -> unknown(文字種ガード)', () => {
+    const r = compareCompanyNames('Sample Trading Co.', '株式会社サンプル商事');
+    assert.equal(r.verdict, 'unknown');
+    assert.equal(r.confidence, 'none');
+    assert.match(r.reasons.join(''), /文字種/);
+  });
+
+  test('東京電力 と 東北電力 -> likely_different(共通接尾辞+明確に異なる識別要素)', () => {
+    const r = compareCompanyNames('東京電力', '東北電力');
+    assert.equal(r.verdict, 'likely_different');
+    assert.equal(r.confidence, 'medium');
+    assert.match(r.reasons.join(''), /電力/);
+  });
+
+  test('文字列が全く重ならない2社(架空の名称、共通トークンなし) -> unknown/low', () => {
     const r = compareCompanyNames('株式会社あいうえお製作所', '株式会社かきくけこ物産');
     assert.equal(r.verdict, 'unknown');
-    // "likely_different" という値自体がCompareVerdict型から廃止されている
-    assert.notEqual(r.verdict, 'likely_different' as unknown);
+    assert.equal(r.confidence, 'low');
+  });
+
+  test('confidenceはverdictと矛盾しない(unknownでhighは返らない)', () => {
+    const cases: Array<[string, string]> = [
+      ['日本電気株式会社', 'NEC'],
+      ['株式会社国税商事', '株式会社国税商事東京支店'],
+      ['株式会社あいうえお製作所', '株式会社かきくけこ物産'],
+    ];
+    for (const [x, y] of cases) {
+      const r = compareCompanyNames(x, y);
+      assert.equal(r.verdict, 'unknown');
+      assert.notEqual(r.confidence, 'high');
+      assert.notEqual(r.confidence, 'medium');
+    }
   });
 
   test('応答には常に手法の限界に関するnoteが含まれる', () => {

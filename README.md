@@ -32,7 +32,7 @@ data embedded in the code.
 | `parse_corporate_number` | Breaks down the structure of a corporate number (category, registry office code, organization type, serial number) |
 | `normalize_company_name` | Normalizes company-name notation (株式会社/(株)/㈱ etc., prefix/suffix placement, legacy kanji forms) |
 | `generate_matching_key` | Generates a normalized key for company-name deduplication/matching |
-| `compare_company_names` | Judges whether two company names likely refer to the same entity (`likely_same`/`unknown` only; always returns "unknown" when it cannot tell) |
+| `compare_company_names` | Judges whether two company names likely refer to the same entity (`likely_different` only under a strict, narrow condition; returns "unknown" whenever it cannot tell) |
 
 Every tool's response includes the primary sources (`sources`) behind its logic.
 
@@ -101,18 +101,45 @@ deduplication.
 
 Normalizes both names and compares them, returning a `verdict`, a `confidence` level, and `reasons`.
 
-**`verdict` has only two possible values: `likely_same` and `unknown`. There is no `likely_different` value.**
+**`verdict` has three possible values: `likely_same`, `likely_different`, and `unknown`. `likely_different` is
+only returned under a strict, narrowly-defined condition.**
 
-This is a deliberate design choice. Because this tool only performs text comparison based on notation
-normalization, the fact that two body names share no overlapping characters is **not** evidence that they refer
-to different companies. For example, "日本電気株式会社" (Nippon Electric Company) and "NEC" refer to the same
-company, yet their body-name strings share no characters at all. Since abbreviations, English names, nicknames,
-and former trade names can never be exhaustively detected by a dictionary, there is no rigorous condition under
-which this tool can positively assert "these are different companies." Whenever identity cannot be positively
-confirmed, the tool returns `unknown`.
+#### Script-mismatch guard (runs before any scoring)
 
-`reasons` always states concretely why a judgment could not be made (e.g. the body names share no overlap at all,
-or only partial overlap). Every response also includes a fixed note on the method's limitations:
+If the two body names differ greatly in character type — one is Latin-only while the other contains Japanese
+(hiragana/katakana/kanji) — comparing them as strings is meaningless in principle. For example, "日本電気株式会社"
+(Nippon Electric Company) and "NEC" refer to the same company, yet their body-name strings share no characters at
+all ("NEC" is an abbreviation that cannot be detected by string comparison). Whenever this script mismatch is
+detected, the tool returns `unknown` (`confidence: "none"`) immediately, before attempting any scoring.
+
+#### Condition for returning `likely_different`
+
+`likely_different` is returned only when **all** of the following hold:
+
+- The two body names share a common prefix or suffix ("common token") of at least 2 characters.
+- The remaining, non-shared part on each side (the "distinguishing element") is at least 2 characters long on
+  both sides, and the two distinguishing elements differ.
+
+**Example**: "東京電力" (Tokyo Electric Power) vs. "東北電力" (Tohoku Electric Power) — they share the suffix
+"電力" ("Electric Power") as a common token, with "東京" (Tokyo) and "東北" (Tohoku) as the distinguishing
+elements. Because both names follow the same naming pattern but diverge on a clear, region-identifying element,
+this tool treats them as likely different companies.
+
+When this condition is not met (no shared part at all, a shared part that's too short, or one name simply being
+a substring of the other), there is no positive evidence of being different companies, so the tool always returns
+`unknown`. **The mere fact that two strings don't match or overlap is never, by itself, grounds for
+`likely_different`** — string non-overlap is not evidence of being different entities.
+
+#### Confidence stays consistent with the verdict
+
+The set of valid `confidence` values is constrained per `verdict` (enforced at the TypeScript type level, not
+just by convention): `unknown` can only carry `confidence: "low"` (some weak textual signal exists, e.g. partial
+overlap) or `"none"` (no signal at all, or the script-mismatch guard skipped comparison entirely). It is
+structurally impossible for this tool to return `unknown` together with `confidence: "high"` or `"medium"`.
+
+`reasons` always states concretely why the tool reached its conclusion — or why it couldn't (script mismatch, no
+shared token, partial overlap only, possibility of an abbreviation/English name, etc.). Every response also
+includes a fixed note on the method's limitations:
 
 > This tool only performs text comparison based on notation normalization; it cannot judge whether an
 > abbreviation, English name, or nickname refers to the same entity. A definitive identity check requires
@@ -125,13 +152,15 @@ or only partial overlap). Every response also includes a fixed note on the metho
 | Body name and corporate-form notation both match exactly | "株式会社サンプル" vs. "株式会社サンプル" | `likely_same` | `high` |
 | Body name matches; only the corporate-form notation differs (abbreviation, prefix/suffix) | "株式会社サンプル" vs. "サンプル(株)" | `likely_same` | `high` |
 | Body name matches; the corporate form itself differs | "サンプル株式会社" vs. "サンプル合同会社" | `likely_same` | `medium` |
+| Shared common token (≥2 chars) with clearly different distinguishing elements (≥2 chars each) | "東京電力" vs. "東北電力" | `likely_different` | `medium` |
 | One body name is a substring of the other | "株式会社サンプル" vs. "株式会社サンプル東京支店" | `unknown` | `low` |
-| Body names share no overlap (abbreviation/English-name possibility cannot be ruled out) | "日本電気株式会社" vs. "NEC" | `unknown` | `none` |
-| Body names share no overlap (may simply be two unrelated companies) | "株式会社あいうえお" vs. "株式会社かきくけこ" | `unknown` | `none` |
+| No shared token at all (same script on both sides) | "株式会社あいうえお" vs. "株式会社かきくけこ" | `unknown` | `low` |
+| Script mismatch (one Latin-only, the other contains Japanese) | "日本電気株式会社" vs. "NEC" | `unknown` | `none` |
 
 **This tool returns `likely_same` only when it has positive confidence the two names refer to the same entity,
-and returns `unknown` in every other case. `unknown` does not mean "probably different" — it means "this method
-cannot determine it."** When a definitive identity check is required, obtain each company's corporate number and
+and `likely_different` only when the strict "shared pattern + clearly different identifier" condition above is
+met. Every other case is `unknown`. `unknown` does not mean "probably different" — it means "this method cannot
+determine it."** When a definitive identity check is required, obtain each company's corporate number and
 cross-reference with `validate_corporate_number` or similar.
 
 ## Primary sources
