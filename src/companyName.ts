@@ -115,45 +115,75 @@ export function generateMatchingKey(rawInput: string): MatchingKeyResult {
 // ---------------------------------------------------------------------------
 // compare_company_names
 // ---------------------------------------------------------------------------
+//
+// このツールは「判定結果(verdict/confidence)」と「理由文(reasons)」を、
+// 手書きの固定文で個別に用意するのではなく、両方とも同じ1つの構造化データ
+// (CompareEvidence)から導出する。判定ロジックを変更すれば理由文も自動的に
+// 追従するようにするための構成であり、「confidenceは断定的なのにnotesでは
+// 判断できないと書いている」といった内部矛盾を構造的に起こせないようにする
+// ことが狙い(要件4)。
+//
+// 処理の流れ:
+//   1. generateMatchingKey で両方を正規化する
+//   2. buildEvidence で構造化された根拠(CompareEvidence)を1つ作る
+//   3. decide が根拠だけからverdict/confidenceを機械的に決定する
+//   4. explain が同じ根拠だけから理由文(reasons)を機械生成する
+//
+// confidenceは"medium"と"low"の2値のみ("high"は廃止)。2006年の会社法施行に
+// より類似商号規制が撤廃され、本店所在地が異なれば同一商号の別法人が登記
+// できるため、商号(名称)の一致のみを根拠とする限り、原理的に"high"(強い
+// 確信)を主張することはできない(要件2)。
+
+export type CompareVerdict = 'likely_same' | 'likely_different' | 'unknown';
+export type CompareConfidence = 'medium' | 'low';
+
+/** 本体名同士の一致状態 */
+export type BodyMatch = 'exact' | 'partial' | 'none';
+
+export interface DistinguishingElement {
+  /** 両者に共通していた部分(トークン) */
+  commonToken: string;
+  /** nameA側の識別要素(共通トークンを除いた残り) */
+  a: string;
+  /** nameB側の識別要素(共通トークンを除いた残り) */
+  b: string;
+  /** 共通トークンが接頭辞・接尾辞のどちらだったか */
+  position: 'prefix' | 'suffix';
+}
 
 /**
- * "likely_different"(積極的に別法人と言える)を返す条件は、厳密に以下の場合に限定する:
- *
- *   2つの本体名が、長さ2文字以上の共通の接頭辞または接尾辞(「共通トークン」)を持ち、
- *   かつ、その共通トークンを除いた残りの部分(識別要素)が両方とも2文字以上あり、
- *   互いに異なる場合。
- *
- *   例: 「東京電力」と「東北電力」→ 共通トークン「電力」(接尾辞)、識別要素は
- *       「東京」と「東北」(いずれも2文字)。同じ業態・命名パターンを共有しつつ、
- *       地域名という明確な識別要素で分かれているため、別法人である可能性が高いと判断する。
- *
- * この条件を満たさない場合(共通部分が全く無い、共通部分はあるが短すぎる、
- * 一方がもう一方を部分的に含むだけ、等)は、"別法人である"という積極的な根拠が
- * 無いため、必ず"unknown"を返す。文字列が単に一致しない・重ならないというだけでは
- * likely_differentにはしない(例: 「日本電気株式会社」と「NEC」は同一法人だが
- * 本体名の文字列は一切重ならない。このケースはスコアリング以前の文字種ガードで
- * unknownになる。下記参照)。
- *
- * 【文字種ガード】スコアリング(一致度の判定)を行う前に、2つの本体名の文字種を確認する。
- * 一方がラテン文字のみで、もう一方が日本語(ひらがな・カタカナ・漢字)を含む場合、
- * その時点の文字列としての一致度比較は原理的に無意味(略称・英語表記の可能性を
- * 機械的に排除できない)であるため、比較を行わず直ちにunknownを返す。
+ * verdict/confidence/reasonsのすべてが導出される、構造化された判定根拠。
+ * 応答にもそのまま含める(判定の追跡・監査ができるようにするため)。
  */
-export type CompareVerdict = 'likely_same' | 'likely_different' | 'unknown';
+export interface CompareEvidence {
+  /** 本体名の文字種が大きく異なり、比較自体が無意味と判断したか */
+  scriptMismatch: boolean;
+  /** 本体名の一致状態 */
+  bodyMatch: BodyMatch;
+  /** 実際に共通していた部分(完全一致なら本体名そのもの、無関係ならなし) */
+  commonTokens: string[];
+  /** 法人格ラベル(株式会社/合同会社等)が一致するか。比較対象外の場合はnull */
+  labelMatch: boolean | null;
+  /** 法人格表記の位置(前株/後株)が一致するか。比較対象外の場合はnull */
+  positionMatch: boolean | null;
+  /** likely_differentの根拠となる、共通トークン+識別要素の組。該当なければnull */
+  distinguishing: DistinguishingElement | null;
+}
 
 interface CompareCompanyNamesBase {
   nameA: string;
   nameB: string;
   reasons: string[];
   notes: string[];
+  evidence: CompareEvidence;
 }
 
-// confidenceの値域をverdictごとに型で縛り、「unknownなのにhigh」のような
-// verdictとconfidenceの内部矛盾がコード上そもそも作れないようにする。
+// confidenceの値域をverdictごとに型で縛り、「unknownなのにmedium」のような
+// verdictとconfidenceの内部矛盾がコード上そもそも作れないようにする(要件4)。
 export type CompareCompanyNamesResult =
-  | (CompareCompanyNamesBase & { verdict: 'likely_same'; confidence: 'high' | 'medium' })
+  | (CompareCompanyNamesBase & { verdict: 'likely_same'; confidence: 'medium' | 'low' })
   | (CompareCompanyNamesBase & { verdict: 'likely_different'; confidence: 'medium' })
-  | (CompareCompanyNamesBase & { verdict: 'unknown'; confidence: 'low' | 'none' });
+  | (CompareCompanyNamesBase & { verdict: 'unknown'; confidence: 'low' });
 
 const COMPARE_NOTES = [DICTIONARY_LIMITATION_NOTE, COMPARISON_METHOD_NOTE];
 
@@ -185,21 +215,20 @@ function longestCommonSuffixLength(a: string, b: string): number {
   return i;
 }
 
-interface DistinguishedDifference {
-  commonToken: string;
-  remainderA: string;
-  remainderB: string;
-  position: 'prefix' | 'suffix';
-}
-
-/** likely_differentの条件(上記コメント参照)を満たすかを判定する。満たさなければnull。 */
-function detectDistinguishedDifference(a: string, b: string): DistinguishedDifference | null {
+/**
+ * "likely_different"の根拠となる「共通トークン+識別要素」の組を探す。
+ * 条件: 長さ2文字以上の共通の接頭辞または接尾辞を持ち、かつそれを除いた
+ * 残りの部分(識別要素)が両方とも2文字以上ある。
+ * 例: 「東京電力」/「東北電力」→ 共通接尾辞「電力」、識別要素「東京」/「東北」。
+ * 満たさなければnull(単なる部分一致(包含)はこの関数では検出しない)。
+ */
+function findDistinguishingElement(a: string, b: string): DistinguishingElement | null {
   const suffixLen = longestCommonSuffixLength(a, b);
   if (suffixLen >= MIN_COMMON_TOKEN_LENGTH) {
     const remainderA = a.slice(0, a.length - suffixLen);
     const remainderB = b.slice(0, b.length - suffixLen);
     if (remainderA.length >= MIN_DISTINGUISHING_LENGTH && remainderB.length >= MIN_DISTINGUISHING_LENGTH) {
-      return { commonToken: a.slice(a.length - suffixLen), remainderA, remainderB, position: 'suffix' };
+      return { commonToken: a.slice(a.length - suffixLen), a: remainderA, b: remainderB, position: 'suffix' };
     }
   }
 
@@ -208,12 +237,176 @@ function detectDistinguishedDifference(a: string, b: string): DistinguishedDiffe
     const remainderA = a.slice(prefixLen);
     const remainderB = b.slice(prefixLen);
     if (remainderA.length >= MIN_DISTINGUISHING_LENGTH && remainderB.length >= MIN_DISTINGUISHING_LENGTH) {
-      return { commonToken: a.slice(0, prefixLen), remainderA, remainderB, position: 'prefix' };
+      return { commonToken: a.slice(0, prefixLen), a: remainderA, b: remainderB, position: 'prefix' };
     }
   }
 
   return null;
 }
+
+/** generateMatchingKeyの結果2つから、構造化された判定根拠を1つ組み立てる。 */
+function buildEvidence(a: MatchingKeyResult, b: MatchingKeyResult): CompareEvidence {
+  const aLatinOnly = isLatinOnly(a.matchingKey);
+  const bLatinOnly = isLatinOnly(b.matchingKey);
+  const aHasJapanese = hasJapaneseChar(a.matchingKey);
+  const bHasJapanese = hasJapaneseChar(b.matchingKey);
+  const scriptMismatch = (aLatinOnly && bHasJapanese) || (bLatinOnly && aHasJapanese);
+
+  if (scriptMismatch) {
+    return {
+      scriptMismatch: true,
+      bodyMatch: 'none',
+      commonTokens: [],
+      labelMatch: null,
+      positionMatch: null,
+      distinguishing: null,
+    };
+  }
+
+  if (a.matchingKey === b.matchingKey) {
+    const labelMatch =
+      (a.corporateForm === null && b.corporateForm === null) ||
+      (a.corporateForm !== null && b.corporateForm !== null && a.corporateForm.label === b.corporateForm.label);
+    const positionMatch =
+      a.corporateForm !== null && b.corporateForm !== null
+        ? a.corporateForm.position === b.corporateForm.position
+        : null;
+    return {
+      scriptMismatch: false,
+      bodyMatch: 'exact',
+      commonTokens: [a.matchingKey],
+      labelMatch,
+      positionMatch,
+      distinguishing: null,
+    };
+  }
+
+  const longer = a.matchingKey.length >= b.matchingKey.length ? a.matchingKey : b.matchingKey;
+  const shorter = a.matchingKey.length >= b.matchingKey.length ? b.matchingKey : a.matchingKey;
+
+  if (shorter.length > 0 && longer.includes(shorter)) {
+    return {
+      scriptMismatch: false,
+      bodyMatch: 'partial',
+      commonTokens: [shorter],
+      labelMatch: null,
+      positionMatch: null,
+      distinguishing: null,
+    };
+  }
+
+  const distinguishing = findDistinguishingElement(a.matchingKey, b.matchingKey);
+  if (distinguishing) {
+    return {
+      scriptMismatch: false,
+      bodyMatch: 'partial',
+      commonTokens: [distinguishing.commonToken],
+      labelMatch: null,
+      positionMatch: null,
+      distinguishing,
+    };
+  }
+
+  return {
+    scriptMismatch: false,
+    bodyMatch: 'none',
+    commonTokens: [],
+    labelMatch: null,
+    positionMatch: null,
+    distinguishing: null,
+  };
+}
+
+type VerdictConfidence =
+  | { verdict: 'likely_same'; confidence: 'medium' | 'low' }
+  | { verdict: 'likely_different'; confidence: 'medium' }
+  | { verdict: 'unknown'; confidence: 'low' };
+
+/** 根拠(CompareEvidence)だけからverdict/confidenceを機械的に決定する。 */
+function decide(evidence: CompareEvidence): VerdictConfidence {
+  if (evidence.scriptMismatch) {
+    return { verdict: 'unknown', confidence: 'low' };
+  }
+
+  if (evidence.bodyMatch === 'exact') {
+    if (evidence.labelMatch === false) {
+      return { verdict: 'unknown', confidence: 'low' };
+    }
+    if (evidence.positionMatch === false) {
+      return { verdict: 'likely_same', confidence: 'low' };
+    }
+    return { verdict: 'likely_same', confidence: 'medium' };
+  }
+
+  if (evidence.bodyMatch === 'partial') {
+    if (evidence.distinguishing) {
+      return { verdict: 'likely_different', confidence: 'medium' };
+    }
+    return { verdict: 'unknown', confidence: 'low' };
+  }
+
+  // bodyMatch === 'none'
+  return { verdict: 'unknown', confidence: 'low' };
+}
+
+const SAME_TRADE_NAME_CAUTION =
+  '2006年の会社法施行により類似商号規制が撤廃されており、本店所在地が異なれば同一商号の別法人が登記できます。同一商号の別法人が存在しうるため、確実な同一性判定には法人番号での確認を推奨します。';
+
+/** 根拠(CompareEvidence)だけから理由文を機械生成する。手書きの固定文はここに集約する。 */
+function explain(evidence: CompareEvidence): string[] {
+  if (evidence.scriptMismatch) {
+    return [
+      '本体名の文字種が大きく異なります(一方はラテン文字のみ、もう一方は日本語(かな・漢字)を含みます)。' +
+        '文字列としての一致度比較自体が原理的に無意味なため、比較(スコアリング)を行わずに判定しました。',
+      '一方がもう一方の略称・英語表記である可能性があります(例: 「日本電気株式会社」と「NEC」)。',
+    ];
+  }
+
+  if (evidence.bodyMatch === 'exact') {
+    const reasons = [`本体名が完全に一致しました(共通部分: 「${evidence.commonTokens[0]}」)。`];
+    if (evidence.labelMatch === false) {
+      reasons.push('本体名は一致しますが、法人格の種類が異なります(辞書上で異なる法人格として認識されました)。');
+    } else if (evidence.positionMatch === false) {
+      reasons.push(
+        '法人格の種類は一致しますが、前株・後株の位置が異なります(一方は前株、もう一方は後株)。表記ゆれの範囲とは限らず、別法人の可能性があります。',
+      );
+    } else {
+      reasons.push(`法人格表記(種類・前株/後株の位置)も一致しました。${SAME_TRADE_NAME_CAUTION}`);
+    }
+    return reasons;
+  }
+
+  if (evidence.bodyMatch === 'partial') {
+    if (evidence.distinguishing) {
+      const d = evidence.distinguishing;
+      const positionLabel = d.position === 'suffix' ? '接尾辞' : '接頭辞';
+      return [
+        `共通の${positionLabel}「${d.commonToken}」を持ちますが、残りの識別要素が「${d.a}」と「${d.b}」で明確に異なります。` +
+          '同じ命名パターンを共有しつつ異なる識別要素で区別される、別法人である可能性が高い組み合わせです(例: 「東京電力」と「東北電力」)。' +
+          'ただしこれも文字列上の推定であり、確実な判定ではありません。',
+      ];
+    }
+    return [
+      `一方の本体名がもう一方に含まれています(共通部分: 「${evidence.commonTokens[0]}」)。` +
+        '支店名・部門名等の付加、表記ゆれ、略称、あるいは別法人、いずれの可能性もあり、機械的には判別できません。',
+    ];
+  }
+
+  // bodyMatch === 'none'
+  return [
+    '本体名の文字列に共通する部分が見つかりませんでした。文字列が一致しないこと自体は別法人である証拠にはならず、' +
+      '略称・英語表記・通称・旧社名など、本ツールの辞書ではカバーできない別表記である可能性があります。',
+  ];
+}
+
+const EMPTY_EVIDENCE: CompareEvidence = {
+  scriptMismatch: false,
+  bodyMatch: 'none',
+  commonTokens: [],
+  labelMatch: null,
+  positionMatch: null,
+  distinguishing: null,
+};
 
 export function compareCompanyNames(nameA: string, nameB: string): CompareCompanyNamesResult {
   const a = generateMatchingKey(nameA);
@@ -224,104 +417,23 @@ export function compareCompanyNames(nameA: string, nameB: string): CompareCompan
       nameA,
       nameB,
       verdict: 'unknown',
-      confidence: 'none',
+      confidence: 'low',
       reasons: ['法人格を除いた本体名が空になったため、比較できません。'],
       notes: COMPARE_NOTES,
+      evidence: EMPTY_EVIDENCE,
     };
   }
 
-  // --- 文字種ガード(スコアリングより先に行う) ---
-  const aLatinOnly = isLatinOnly(a.matchingKey);
-  const bLatinOnly = isLatinOnly(b.matchingKey);
-  const aHasJapanese = hasJapaneseChar(a.matchingKey);
-  const bHasJapanese = hasJapaneseChar(b.matchingKey);
-  const scriptMismatch = (aLatinOnly && bHasJapanese) || (bLatinOnly && aHasJapanese);
-
-  if (scriptMismatch) {
-    return {
-      nameA,
-      nameB,
-      verdict: 'unknown',
-      confidence: 'none',
-      reasons: [
-        '本体名の文字種が大きく異なります(一方はラテン文字のみ、もう一方は日本語(かな・漢字)を含みます)。' +
-          'このような組み合わせでは文字列としての一致度比較自体が原理的に無意味なため、比較を行わずunknownとしています。' +
-          '一方がもう一方の略称・英語表記である可能性があります(例: 「日本電気株式会社」と「NEC」)。',
-      ],
-      notes: COMPARE_NOTES,
-    };
-  }
-
-  if (a.matchingKey === b.matchingKey) {
-    const sameForm =
-      (a.corporateForm === null && b.corporateForm === null) ||
-      (a.corporateForm !== null && b.corporateForm !== null && a.corporateForm.label === b.corporateForm.label);
-
-    if (sameForm) {
-      return {
-        nameA,
-        nameB,
-        verdict: 'likely_same',
-        confidence: 'high',
-        reasons: ['本体名・法人格表記のいずれも一致しました。'],
-        notes: COMPARE_NOTES,
-      };
-    }
-
-    return {
-      nameA,
-      nameB,
-      verdict: 'likely_same',
-      confidence: 'medium',
-      reasons: ['本体名は一致しますが、法人格表記が異なります(辞書上で異なる法人格として認識されました)。'],
-      notes: COMPARE_NOTES,
-    };
-  }
-
-  const longer = a.matchingKey.length >= b.matchingKey.length ? a.matchingKey : b.matchingKey;
-  const shorter = a.matchingKey.length >= b.matchingKey.length ? b.matchingKey : a.matchingKey;
-
-  if (longer.includes(shorter)) {
-    return {
-      nameA,
-      nameB,
-      verdict: 'unknown',
-      confidence: 'low',
-      reasons: [
-        '一方の本体名がもう一方に部分的に含まれています。表記ゆれ・支店名等の付加・略称・別法人のいずれの可能性もあり、機械的には断定できません。',
-      ],
-      notes: COMPARE_NOTES,
-    };
-  }
-
-  const distinguished = detectDistinguishedDifference(a.matchingKey, b.matchingKey);
-  if (distinguished) {
-    const positionLabel = distinguished.position === 'suffix' ? '接尾辞' : '接頭辞';
-    return {
-      nameA,
-      nameB,
-      verdict: 'likely_different',
-      confidence: 'medium',
-      reasons: [
-        `共通の${positionLabel}「${distinguished.commonToken}」を持ちますが、識別要素が「${distinguished.remainderA}」と` +
-          `「${distinguished.remainderB}」で明確に異なります。同じ命名パターンを共有しつつ別の識別要素で区別される、` +
-          '別法人である可能性が高い名称の組み合わせです(例: 「東京電力」と「東北電力」)。' +
-          'ただしこれも文字列上の推定であり、確実な判定ではありません。',
-      ],
-      notes: COMPARE_NOTES,
-    };
-  }
+  const evidence = buildEvidence(a, b);
+  const verdictConfidence = decide(evidence);
+  const reasons = explain(evidence);
 
   return {
     nameA,
     nameB,
-    verdict: 'unknown',
-    confidence: 'low',
-    reasons: [
-      '本体名の文字列に共通する部分が見つかりませんでした。ただし文字列が一致しないことは、別法人である証拠にはなりません。' +
-        '略称・英語表記・通称・旧社名など、本ツールの辞書ではカバーできない別表記である可能性があり、' +
-        '文字列比較だけでは同一法人か別法人かを判定できません。',
-    ],
+    ...verdictConfidence,
+    reasons,
     notes: COMPARE_NOTES,
+    evidence,
   };
 }

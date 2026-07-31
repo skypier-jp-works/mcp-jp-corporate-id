@@ -63,81 +63,104 @@ describe('generateMatchingKey', () => {
 });
 
 describe('compareCompanyNames', () => {
-  test('本体名・法人格ともに一致 -> likely_same/high', () => {
-    const r = compareCompanyNames('株式会社国税商事', '株式会社国税商事');
-    assert.equal(r.verdict, 'likely_same');
-    assert.equal(r.confidence, 'high');
-  });
-
-  test('本体名は一致・法人格表記のみ違う(前株/後株、略記) -> likely_same/high', () => {
-    const r = compareCompanyNames('株式会社国税商事', '国税商事(株)');
-    assert.equal(r.verdict, 'likely_same');
-    assert.equal(r.confidence, 'high');
-  });
-
-  test('本体名は一致・法人格の種類自体が異なる -> likely_same/medium', () => {
-    const r = compareCompanyNames('国税商事株式会社', '国税商事合同会社');
-    assert.equal(r.verdict, 'likely_same');
-    assert.equal(r.confidence, 'medium');
-  });
-
-  test('株式会社サンプル と サンプル(株) -> likely_same/high(前株・後株・略記の違いのみ)', () => {
-    const r = compareCompanyNames('株式会社サンプル', 'サンプル(株)');
-    assert.equal(r.verdict, 'likely_same');
-    assert.equal(r.confidence, 'high');
-  });
-
-  test('部分一致だが断定できない場合は unknown を返す(誤判定を避ける)', () => {
-    const r = compareCompanyNames('株式会社国税商事', '株式会社国税商事東京支店');
-    assert.equal(r.verdict, 'unknown');
-  });
-
   test('日本電気株式会社 と NEC -> unknown(文字種ガードにより比較前に判定不能)', () => {
     // 実際には同一法人(NECは日本電気株式会社の略称)。文字種(日本語 vs ラテン文字のみ)が
     // 大きく異なるため、スコアリングを行う前にunknownを返す。
     const r = compareCompanyNames('日本電気株式会社', 'NEC');
     assert.equal(r.verdict, 'unknown');
-    assert.equal(r.confidence, 'none');
+    assert.equal(r.confidence, 'low');
+    assert.equal(r.evidence.scriptMismatch, true);
     assert.match(r.reasons.join(''), /文字種/);
     assert.match(r.reasons.join(''), /略称/);
   });
 
-  test('文字種が異なる任意の2社 -> unknown(文字種ガード)', () => {
-    const r = compareCompanyNames('Sample Trading Co.', '株式会社サンプル商事');
-    assert.equal(r.verdict, 'unknown');
-    assert.equal(r.confidence, 'none');
-    assert.match(r.reasons.join(''), /文字種/);
-  });
-
-  test('東京電力 と 東北電力 -> likely_different(共通接尾辞+明確に異なる識別要素)', () => {
+  test('東京電力 と 東北電力 -> likely_different(理由に共通トークン「電力」を含む)', () => {
     const r = compareCompanyNames('東京電力', '東北電力');
     assert.equal(r.verdict, 'likely_different');
     assert.equal(r.confidence, 'medium');
+    assert.equal(r.evidence.distinguishing?.commonToken, '電力');
     assert.match(r.reasons.join(''), /電力/);
+  });
+
+  test('株式会社サンプル と サンプル(株) -> likely_same/low(前株と後株で位置が相違)', () => {
+    const r = compareCompanyNames('株式会社サンプル', 'サンプル(株)');
+    assert.equal(r.verdict, 'likely_same');
+    assert.equal(r.confidence, 'low');
+    assert.equal(r.evidence.positionMatch, false);
+  });
+
+  test('株式会社サンプル と ㈱サンプル -> likely_same/medium(法人格・位置とも一致)', () => {
+    const r = compareCompanyNames('株式会社サンプル', '㈱サンプル');
+    assert.equal(r.verdict, 'likely_same');
+    assert.equal(r.confidence, 'medium');
+    assert.equal(r.evidence.labelMatch, true);
+    assert.equal(r.evidence.positionMatch, true);
+  });
+
+  test('株式会社サンプル と 合同会社サンプル -> unknown(法人格の種類が相違)', () => {
+    const r = compareCompanyNames('株式会社サンプル', '合同会社サンプル');
+    assert.equal(r.verdict, 'unknown');
+    assert.equal(r.confidence, 'low');
+    assert.equal(r.evidence.labelMatch, false);
+  });
+
+  test('サンプル(株) と サンプル（株） -> likely_same/medium(半角・全角括弧の違いのみ)', () => {
+    const r = compareCompanyNames('サンプル(株)', 'サンプル（株）');
+    assert.equal(r.verdict, 'likely_same');
+    assert.equal(r.confidence, 'medium');
+  });
+
+  test('株式会社サンプル と 株式会社サンプル商事 -> unknown(部分一致だが識別要素の条件を満たさない)', () => {
+    const r = compareCompanyNames('株式会社サンプル', '株式会社サンプル商事');
+    assert.equal(r.verdict, 'unknown');
+    assert.equal(r.confidence, 'low');
+    assert.equal(r.evidence.bodyMatch, 'partial');
+    assert.equal(r.evidence.distinguishing, null);
   });
 
   test('文字列が全く重ならない2社(架空の名称、共通トークンなし) -> unknown/low', () => {
     const r = compareCompanyNames('株式会社あいうえお製作所', '株式会社かきくけこ物産');
     assert.equal(r.verdict, 'unknown');
     assert.equal(r.confidence, 'low');
+    assert.equal(r.evidence.bodyMatch, 'none');
   });
 
-  test('confidenceはverdictと矛盾しない(unknownでhighは返らない)', () => {
+  test('「共通部分ゼロ」と「部分一致のみ」で理由文が異なる(要件1: 文言の混同を避ける)', () => {
+    const zeroOverlap = compareCompanyNames('株式会社あいうえお製作所', '株式会社かきくけこ物産');
+    const partialOverlap = compareCompanyNames('株式会社サンプル', '株式会社サンプル商事');
+    assert.notEqual(zeroOverlap.reasons.join(''), partialOverlap.reasons.join(''));
+  });
+
+  test('confidenceはverdictと構造的に矛盾しない(highは一切存在しない)', () => {
     const cases: Array<[string, string]> = [
+      ['株式会社国税商事', '株式会社国税商事'],
+      ['東京電力', '東北電力'],
       ['日本電気株式会社', 'NEC'],
-      ['株式会社国税商事', '株式会社国税商事東京支店'],
-      ['株式会社あいうえお製作所', '株式会社かきくけこ物産'],
+      ['株式会社サンプル', '株式会社サンプル商事'],
     ];
     for (const [x, y] of cases) {
       const r = compareCompanyNames(x, y);
-      assert.equal(r.verdict, 'unknown');
-      assert.notEqual(r.confidence, 'high');
-      assert.notEqual(r.confidence, 'medium');
+      assert.notEqual(r.confidence, 'high' as unknown);
+      if (r.verdict === 'unknown') {
+        assert.equal(r.confidence, 'low');
+      }
+      if (r.verdict === 'likely_different') {
+        assert.equal(r.confidence, 'medium');
+      }
     }
   });
 
   test('応答には常に手法の限界に関するnoteが含まれる', () => {
     const r = compareCompanyNames('日本電気株式会社', 'NEC');
     assert.ok(r.notes.some((n) => n.includes('法人番号での突合')));
+  });
+
+  test('応答には判定根拠(evidence)が構造化データとして含まれる', () => {
+    const r = compareCompanyNames('株式会社国税商事', '株式会社国税商事');
+    assert.equal(r.evidence.bodyMatch, 'exact');
+    assert.deepEqual(r.evidence.commonTokens, ['国税商事']);
+    assert.equal(r.evidence.labelMatch, true);
+    assert.equal(r.evidence.positionMatch, true);
+    assert.equal(r.evidence.scriptMismatch, false);
   });
 });
