@@ -7,7 +7,7 @@ const DICTIONARY_LIMITATION_NOTE =
   '法人格表記の辞書、旧字体・異体字の対応表は主要なものに限定しており、日本のすべての法人格・異体字を網羅しているわけではありません。辞書にない表記は認識されず、本体名にそのまま残ります。';
 
 const COMPARISON_METHOD_NOTE =
-  '本ツールは文字列の表記正規化に基づく機械的な比較のみを行います。英語表記・略称・通称・読み仮名など、文字列として離れた別表記が同一法人を指すかどうかの意味的な判断はできません。';
+  '本ツールは表記ゆれの正規化による文字列比較のみを行い、略称・英語名・通称が同一法人を指すかの判断はできません。確実な同一性判定には法人番号での突合が必要です。';
 
 function toHalfWidth(input: string): string {
   return input.normalize('NFKC');
@@ -116,7 +116,20 @@ export function generateMatchingKey(rawInput: string): MatchingKeyResult {
 // compare_company_names
 // ---------------------------------------------------------------------------
 
-export type CompareVerdict = 'likely_same' | 'likely_different' | 'unknown';
+/**
+ * "likely_different"(積極的に別法人と言える)は採用しない。
+ *
+ * 本ツールは表記正規化に基づく文字列比較のみを行うため、2つの本体名が
+ * 文字列として重ならないことは「別法人である証拠」にはならない
+ * (例: 「日本電気株式会社」と「NEC」は同一法人だが本体名の文字列は
+ * 一切重ならない。略称・英語表記・通称・旧社名の可能性を機械的に
+ * 排除できないため)。
+ *
+ * "積極的に別法人と言える"ためには、辞書外の略称・英語名・通称ではないと
+ * 確認できる手段(法人番号での突合等)が必要であり、文字列比較だけでは
+ * 原理的に判定できない。このため確信を持てない場合は必ず"unknown"を返す。
+ */
+export type CompareVerdict = 'likely_same' | 'unknown';
 
 export interface CompareCompanyNamesResult {
   nameA: string;
@@ -179,7 +192,9 @@ export function compareCompanyNames(nameA: string, nameB: string): CompareCompan
       nameB,
       verdict: 'unknown',
       confidence: 'low',
-      reasons: ['一方の本体名がもう一方に部分的に含まれていますが、表記ゆれの範囲か別の法人かを機械的に断定できません。'],
+      reasons: [
+        '一方の本体名がもう一方に部分的に含まれています。表記ゆれ・支店名等の付加・別法人のいずれの可能性もあり、機械的には断定できません。',
+      ],
       notes: COMPARE_NOTES,
     };
   }
@@ -187,9 +202,13 @@ export function compareCompanyNames(nameA: string, nameB: string): CompareCompan
   return {
     nameA,
     nameB,
-    verdict: 'likely_different',
-    confidence: 'high',
-    reasons: ['本体名に共通する部分が見つからず、明らかに異なる文字列です。'],
+    verdict: 'unknown',
+    confidence: 'none',
+    reasons: [
+      '本体名の文字列に共通する部分が見つかりませんでした。ただし文字列が一致しないことは、別法人である証拠にはなりません。' +
+        '略称(例: 「日本電気株式会社」と「NEC」)・英語表記・通称・旧社名など、本ツールの辞書ではカバーできない別表記である可能性があり、' +
+        '文字列比較だけでは同一法人か別法人かを判定できません。',
+    ],
     notes: COMPARE_NOTES,
   };
 }

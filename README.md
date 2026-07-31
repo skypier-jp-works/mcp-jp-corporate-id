@@ -32,7 +32,7 @@ data embedded in the code.
 | `parse_corporate_number` | Breaks down the structure of a corporate number (category, registry office code, organization type, serial number) |
 | `normalize_company_name` | Normalizes company-name notation (株式会社/(株)/㈱ etc., prefix/suffix placement, legacy kanji forms) |
 | `generate_matching_key` | Generates a normalized key for company-name deduplication/matching |
-| `compare_company_names` | Judges whether two company names likely refer to the same entity (returns "unknown" when it cannot tell) |
+| `compare_company_names` | Judges whether two company names likely refer to the same entity (`likely_same`/`unknown` only; always returns "unknown" when it cannot tell) |
 
 Every tool's response includes the primary sources (`sources`) behind its logic.
 
@@ -99,14 +99,40 @@ deduplication.
 
 ### 7. compare_company_names
 
-Normalizes both names and compares them, returning a `verdict` (`likely_same` / `likely_different` / `unknown`),
-a `confidence` level, and reasons.
+Normalizes both names and compares them, returning a `verdict`, a `confidence` level, and `reasons`.
 
-**Design rationale**: a wrong verdict (treating two different companies as the same, or vice versa) can have real
-operational consequences. When the comparison cannot be mechanically determined, the tool always returns
-`unknown` rather than guessing. This is a purely text-based comparison based on notation normalization; it cannot
-make semantic judgments about whether an English name, abbreviation, or nickname that looks very different in
-text refers to the same entity.
+**`verdict` has only two possible values: `likely_same` and `unknown`. There is no `likely_different` value.**
+
+This is a deliberate design choice. Because this tool only performs text comparison based on notation
+normalization, the fact that two body names share no overlapping characters is **not** evidence that they refer
+to different companies. For example, "日本電気株式会社" (Nippon Electric Company) and "NEC" refer to the same
+company, yet their body-name strings share no characters at all. Since abbreviations, English names, nicknames,
+and former trade names can never be exhaustively detected by a dictionary, there is no rigorous condition under
+which this tool can positively assert "these are different companies." Whenever identity cannot be positively
+confirmed, the tool returns `unknown`.
+
+`reasons` always states concretely why a judgment could not be made (e.g. the body names share no overlap at all,
+or only partial overlap). Every response also includes a fixed note on the method's limitations:
+
+> This tool only performs text comparison based on notation normalization; it cannot judge whether an
+> abbreviation, English name, or nickname refers to the same entity. A definitive identity check requires
+> cross-referencing corporate numbers.
+
+#### What this tool can and cannot determine
+
+| Case | Example | verdict | confidence |
+| --- | --- | --- | --- |
+| Body name and corporate-form notation both match exactly | "株式会社サンプル" vs. "株式会社サンプル" | `likely_same` | `high` |
+| Body name matches; only the corporate-form notation differs (abbreviation, prefix/suffix) | "株式会社サンプル" vs. "サンプル(株)" | `likely_same` | `high` |
+| Body name matches; the corporate form itself differs | "サンプル株式会社" vs. "サンプル合同会社" | `likely_same` | `medium` |
+| One body name is a substring of the other | "株式会社サンプル" vs. "株式会社サンプル東京支店" | `unknown` | `low` |
+| Body names share no overlap (abbreviation/English-name possibility cannot be ruled out) | "日本電気株式会社" vs. "NEC" | `unknown` | `none` |
+| Body names share no overlap (may simply be two unrelated companies) | "株式会社あいうえお" vs. "株式会社かきくけこ" | `unknown` | `none` |
+
+**This tool returns `likely_same` only when it has positive confidence the two names refer to the same entity,
+and returns `unknown` in every other case. `unknown` does not mean "probably different" — it means "this method
+cannot determine it."** When a definitive identity check is required, obtain each company's corporate number and
+cross-reference with `validate_corporate_number` or similar.
 
 ## Primary sources
 

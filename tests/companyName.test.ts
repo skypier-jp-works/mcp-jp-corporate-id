@@ -81,13 +81,35 @@ describe('compareCompanyNames', () => {
     assert.equal(r.confidence, 'medium');
   });
 
-  test('明らかに異なる名称 -> likely_different', () => {
-    const r = compareCompanyNames('株式会社国税商事', '株式会社まったく別会社');
-    assert.equal(r.verdict, 'likely_different');
+  test('株式会社サンプル と サンプル(株) -> likely_same/high(前株・後株・略記の違いのみ)', () => {
+    const r = compareCompanyNames('株式会社サンプル', 'サンプル(株)');
+    assert.equal(r.verdict, 'likely_same');
+    assert.equal(r.confidence, 'high');
   });
 
   test('部分一致だが断定できない場合は unknown を返す(誤判定を避ける)', () => {
     const r = compareCompanyNames('株式会社国税商事', '株式会社国税商事東京支店');
     assert.equal(r.verdict, 'unknown');
+  });
+
+  test('日本電気株式会社 と NEC -> unknown(文字列が重ならないことは別法人の証拠にならない)', () => {
+    // 実際には同一法人(NECは日本電気株式会社の略称)。文字列比較だけでは
+    // 別法人と断定してはならないため、verdictは"likely_different"ではなく"unknown"。
+    const r = compareCompanyNames('日本電気株式会社', 'NEC');
+    assert.equal(r.verdict, 'unknown');
+    assert.equal(r.confidence, 'none');
+    assert.match(r.reasons.join(''), /証拠にはなりません/);
+  });
+
+  test('文字列が全く重ならない2社(架空の名称) -> unknown、likely_differentは返さない', () => {
+    const r = compareCompanyNames('株式会社あいうえお製作所', '株式会社かきくけこ物産');
+    assert.equal(r.verdict, 'unknown');
+    // "likely_different" という値自体がCompareVerdict型から廃止されている
+    assert.notEqual(r.verdict, 'likely_different' as unknown);
+  });
+
+  test('応答には常に手法の限界に関するnoteが含まれる', () => {
+    const r = compareCompanyNames('日本電気株式会社', 'NEC');
+    assert.ok(r.notes.some((n) => n.includes('法人番号での突合')));
   });
 });
