@@ -316,10 +316,12 @@ mcp-jp-corporate-id/
 
 ## Related tools
 
-Another server by the same author:
+Other servers by the same author:
 
 - [mcp-jp-paid-leave](https://github.com/skypier-jp-works/mcp-jp-paid-leave) — an MCP server for calculating
   statutory annual paid leave under Japan's Labor Standards Act
+- [mcp-jp-calendar](https://github.com/skypier-jp-works/mcp-jp-calendar) — an MCP server for Japanese business
+  days, national holidays, gotobi settlement days, and fiscal quarters
 
 ## License
 

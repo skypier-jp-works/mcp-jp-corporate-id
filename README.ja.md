@@ -240,6 +240,7 @@ mcp-jp-corporate-id/
 同じ作者による関連ツールです。あわせてどうぞ。
 
 - [mcp-jp-paid-leave](https://github.com/skypier-jp-works/mcp-jp-paid-leave) — 日本の労働基準法に基づく年次有給休暇を計算するMCPサーバー
+- [mcp-jp-calendar](https://github.com/skypier-jp-works/mcp-jp-calendar) — 日本の営業日・祝日・締め日・五十日・年度四半期を計算するMCPサーバー
 
 ## ライセンス
 
