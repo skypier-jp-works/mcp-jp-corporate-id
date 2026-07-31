@@ -180,8 +180,10 @@ interface CompareCompanyNamesBase {
 
 // confidenceの値域をverdictごとに型で縛り、「unknownなのにmedium」のような
 // verdictとconfidenceの内部矛盾がコード上そもそも作れないようにする(要件4)。
+// likely_same に至る経路は「本体名・法人格・前株後株の位置すべて一致」の1つだけ
+// (前株後株の位置が異なる場合は unknown になる)なので、confidenceは常にmedium。
 export type CompareCompanyNamesResult =
-  | (CompareCompanyNamesBase & { verdict: 'likely_same'; confidence: 'medium' | 'low' })
+  | (CompareCompanyNamesBase & { verdict: 'likely_same'; confidence: 'medium' })
   | (CompareCompanyNamesBase & { verdict: 'likely_different'; confidence: 'medium' })
   | (CompareCompanyNamesBase & { verdict: 'unknown'; confidence: 'low' });
 
@@ -318,7 +320,7 @@ function buildEvidence(a: MatchingKeyResult, b: MatchingKeyResult): CompareEvide
 }
 
 type VerdictConfidence =
-  | { verdict: 'likely_same'; confidence: 'medium' | 'low' }
+  | { verdict: 'likely_same'; confidence: 'medium' }
   | { verdict: 'likely_different'; confidence: 'medium' }
   | { verdict: 'unknown'; confidence: 'low' };
 
@@ -333,7 +335,12 @@ function decide(evidence: CompareEvidence): VerdictConfidence {
       return { verdict: 'unknown', confidence: 'low' };
     }
     if (evidence.positionMatch === false) {
-      return { verdict: 'likely_same', confidence: 'low' };
+      // 前株・後株は商号の一部であり、「株式会社サンプル」と「サンプル株式会社」は
+      // 登記上まったく別の商号になりうる。この相違を"確からしいが弱い"扱い
+      // (likely_same/低confidence)で濁さず、"原理的に判断できない"ものとして
+      // unknownに統一する(confidenceを下げるだけでは、verdictのみで分岐する
+      // 呼び出し側がlikely_sameを取りこぼす)。
+      return { verdict: 'unknown', confidence: 'low' };
     }
     return { verdict: 'likely_same', confidence: 'medium' };
   }
@@ -365,10 +372,17 @@ function explain(evidence: CompareEvidence): string[] {
   if (evidence.bodyMatch === 'exact') {
     const reasons = [`本体名が完全に一致しました(共通部分: 「${evidence.commonTokens[0]}」)。`];
     if (evidence.labelMatch === false) {
-      reasons.push('本体名は一致しますが、法人格の種類が異なります(辞書上で異なる法人格として認識されました)。');
+      reasons.push(
+        '本体名は一致しますが、法人格の種類が異なります(辞書上で異なる法人格として認識されました)。' +
+          '株式会社から合同会社への変更等、組織変更によって法人格の種類が変わっても法人番号は変わらないため、' +
+          '時点の異なる2つのレコードが同一法人を指している可能性を排除できません。そのため積極的に別法人と言える' +
+          '(likely_different)とはせず、unknownとしています。',
+      );
     } else if (evidence.positionMatch === false) {
       reasons.push(
-        '法人格の種類は一致しますが、前株・後株の位置が異なります(一方は前株、もう一方は後株)。表記ゆれの範囲とは限らず、別法人の可能性があります。',
+        '本体名と法人格の種類は一致しますが、前株・後株の位置が異なります(一方は前株、もう一方は後株)。' +
+          '前株・後株は商号の一部であり、たとえば「株式会社サンプル」と「サンプル株式会社」は登記上まったく別の商号です。' +
+          'したがって表記ゆれの範囲とは限らず、別法人である現実的な可能性があるため、原理的に判断できないものとしてunknownとしています。',
       );
     } else {
       reasons.push(`法人格表記(種類・前株/後株の位置)も一致しました。${SAME_TRADE_NAME_CAUTION}`);

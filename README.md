@@ -155,8 +155,15 @@ registered under the same name as long as their head-office locations differ —
 alone can never justify strong confidence (`"high"`) in principle.
 
 The set of valid `confidence` values is constrained per `verdict` at the TypeScript type level: `unknown` can
-only ever carry `confidence: "low"`, `likely_different` only `"medium"`, and `likely_same` either `"medium"` or
-`"low"`. It is structurally impossible for this tool to return `unknown` together with `confidence: "medium"`.
+only ever carry `confidence: "low"`, and both `likely_same` and `likely_different` can only ever carry
+`confidence: "medium"`. It is structurally impossible for this tool to return `unknown` together with
+`confidence: "medium"`.
+
+**This tool never "hedges by lowering confidence."** When something is inherently indeterminate — such as the
+prefix/suffix placement mismatch below — the tool sets `verdict` itself to `unknown` rather than downgrading
+`likely_same` to a lower confidence. This matters for callers that branch purely on `verdict` (e.g. a batch job
+that auto-merges everything marked `likely_same`): such a caller would silently swallow the ambiguity if it were
+only reflected in `confidence`.
 
 `reasons` always states concretely why the tool reached its conclusion — or why it couldn't (script mismatch, no
 shared token, partial overlap only, a mismatched corporate form or prefix/suffix placement, possibility of an
@@ -172,18 +179,20 @@ on the method's limitations:
 | Case | Example | verdict | confidence |
 | --- | --- | --- | --- |
 | Body name, corporate form, and prefix/suffix placement all match | "株式会社サンプル" vs. "㈱サンプル" | `likely_same` | `medium` (same trade name could still belong to a different company — cross-reference the corporate number) |
-| Body name and corporate form match, but prefix/suffix placement differs | "株式会社サンプル" vs. "サンプル(株)" | `likely_same` | `low` (could also be a different company) |
-| Body name matches, but the corporate form itself differs (株式会社 vs. 合同会社) | "株式会社サンプル" vs. "合同会社サンプル" | `unknown` | `low` |
+| Body name and corporate form match, but prefix/suffix placement differs (prefix vs. suffix) | "株式会社サンプル" vs. "サンプル(株)" | `unknown` | `low` (prefix/suffix placement is part of the trade name itself — legally a different trade name that could belong to a different company) |
+| Body name matches, but the corporate form itself differs (株式会社 vs. 合同会社) | "株式会社サンプル" vs. "合同会社サンプル" | `unknown` | `low` (an organizational conversion — e.g. a stock company converting to an LLC — keeps the same corporate number, so the two records could just be the same entity at different points in time) |
 | Script mismatch (one Latin-only, the other contains Japanese) | "日本電気株式会社" vs. "NEC" | `unknown` | `low` (guard fires before scoring) |
 | Shared common token (≥2 chars) with clearly different distinguishing elements (≥2 chars each) | "東京電力" vs. "東北電力" | `likely_different` | `medium` |
 | One body name is a substring of the other (doesn't meet the distinguishing-element condition) | "株式会社サンプル" vs. "株式会社サンプル商事" | `unknown` | `low` |
 | No shared token at all | "株式会社あいうえお" vs. "株式会社かきくけこ" | `unknown` | `low` |
 
-**This tool returns `likely_same` (`medium`) only when the body name, corporate form, and prefix/suffix placement
-all match, and `likely_different` only when the strict "shared pattern + clearly different identifier" condition
-above is met. Every other case is `unknown`. `unknown` does not mean "probably different" — it means "this method
-cannot determine it."** When a definitive identity check is required, obtain each company's corporate number and
-cross-reference with `validate_corporate_number` or similar.
+**The only case where this tool returns `likely_same` (`medium`) is when the body name, corporate form, and
+prefix/suffix placement all match.** Even when the body name appears to match, a differing prefix/suffix
+placement or a differing corporate form leaves a real possibility of a different entity that cannot be ruled out
+in principle, so the tool returns `unknown`. `likely_different` is returned only when the strict "shared pattern
++ clearly different identifier" condition above is met. Every other case is `unknown`. `unknown` does not mean
+"probably different" — it means "this method cannot determine it." When a definitive identity check is required,
+obtain each company's corporate number and cross-reference with `validate_corporate_number` or similar.
 
 ## Primary sources
 

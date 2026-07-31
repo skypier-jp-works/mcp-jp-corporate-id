@@ -82,11 +82,15 @@ describe('compareCompanyNames', () => {
     assert.match(r.reasons.join(''), /電力/);
   });
 
-  test('株式会社サンプル と サンプル(株) -> likely_same/low(前株と後株で位置が相違)', () => {
+  test('株式会社サンプル と サンプル(株) -> unknown/low(前株・後株は別商号になりうるため断定しない)', () => {
+    // 前株・後株は商号の一部であり、「株式会社サンプル」と「サンプル株式会社」は
+    // 登記上まったく別の商号になりうる。confidenceを下げて濁すのではなく、
+    // verdictをunknownにすることで、verdictのみで分岐する呼び出し側の取りこぼしを防ぐ。
     const r = compareCompanyNames('株式会社サンプル', 'サンプル(株)');
-    assert.equal(r.verdict, 'likely_same');
+    assert.equal(r.verdict, 'unknown');
     assert.equal(r.confidence, 'low');
     assert.equal(r.evidence.positionMatch, false);
+    assert.match(r.reasons.join(''), /別の商号/);
   });
 
   test('株式会社サンプル と ㈱サンプル -> likely_same/medium(法人格・位置とも一致)', () => {
@@ -97,11 +101,13 @@ describe('compareCompanyNames', () => {
     assert.equal(r.evidence.positionMatch, true);
   });
 
-  test('株式会社サンプル と 合同会社サンプル -> unknown(法人格の種類が相違)', () => {
+  test('株式会社サンプル と 合同会社サンプル -> unknown(法人格の種類が相違、組織変更の可能性を理由に含む)', () => {
     const r = compareCompanyNames('株式会社サンプル', '合同会社サンプル');
     assert.equal(r.verdict, 'unknown');
     assert.equal(r.confidence, 'low');
     assert.equal(r.evidence.labelMatch, false);
+    assert.match(r.reasons.join(''), /組織変更/);
+    assert.match(r.reasons.join(''), /法人番号は変わらない/);
   });
 
   test('サンプル(株) と サンプル（株） -> likely_same/medium(半角・全角括弧の違いのみ)', () => {
