@@ -1,5 +1,12 @@
 # mcp-jp-corporate-id
 
+> **⚠️ This project is no longer maintained (unmaintained as of 2026-12-11).**
+>
+> - The legal and regulatory data (corporate number and invoice registration number schemes, check-digit formulas, etc.) in this package is current only as of **2026-07-29, the date it was last verified**. Any legal or regulatory changes after that date are not reflected.
+> - **Do not use it for real-world business, payroll, HR, accounting or legal decisions.** Always confirm results against current primary sources.
+> - Issues and feature requests will not be addressed.
+> - It is MIT-licensed, so you are free to fork it and update or maintain the data yourself.
+
 [日本語版はこちら](README.ja.md)
 
 An [MCP](https://modelcontextprotocol.io) (Model Context Protocol) server that validates and normalizes Japanese
